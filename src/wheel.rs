@@ -162,7 +162,13 @@ pub unsafe fn act(act: usize, lp: LPARAM) {
     };
     let mons: Vec<Monitor> = st(|s| s.monitors.clone());
 
-    let wins = thumbs::app_windows_recent(&app, count);
+    let mut wins = thumbs::app_windows_recent(&app, count);
+    if wins.is_empty() {
+        // Nem título nem processo batem (ex.: "Git Bash" é a janela "mintty"): usa as janelas
+        // que não pertencem a nenhum outro botão da barra.
+        wins = thumbs::unclaimed_windows(&app, count);
+        log::line(&format!("'{app}': por eliminação, {} janela(s) sem outro botão", wins.len()));
+    }
     log::line(&format!(
         "{nome} sobre '{app}' ({count} janela(s) segundo a barra): {} janela(s) encontrada(s): {}",
         wins.len(),
@@ -176,36 +182,20 @@ pub unsafe fn act(act: usize, lp: LPARAM) {
 
     let Some(mi) = mover::current_monitor(hw) else { return };
     let cur = mi.rcMonitor;
-    let (pref, fallback) = match act {
-        ACT_UP => (Dir::Right, true),
-        ACT_DOWN => (Dir::Left, true),
-        ACT_BACK => (Dir::Left, false),
-        _ => (Dir::Right, false),
-    };
-    let other = if pref == Dir::Left { Dir::Right } else { Dir::Left };
-    let dir = if mover::neighbor(&mons, &cur, pref).is_some() {
-        Some(pref)
-    } else if fallback && mover::neighbor(&mons, &cur, other).is_some() {
-        Some(other)
-    } else {
-        None
-    };
-    let Some(dir) = dir else {
-        let msg = if mons.len() < 2 {
-            "Só há uma tela".to_string()
-        } else if pref == Dir::Left {
-            "Já está na tela da esquerda".to_string()
-        } else {
-            "Já está na tela da direita".to_string()
-        };
+    let Some((dst, dir)) = target(&mons, &cur, act) else {
+        let msg = if mons.len() < 2 { "Só há uma tela" } else { "Não há tela nessa direção" };
         log::line(&format!("não moveu: {msg} (tela atual {:?}, {} tela(s))", (cur.left, cur.top, cur.right, cur.bottom), mons.len()));
-        toast(&brect, &msg);
+        toast(&brect, msg);
         return;
     };
-    let dst = mover::neighbor(&mons, &cur, dir).map(|m| m.rect);
-    let n = dst.map(|d| screen_number(&mons, &d)).unwrap_or(0);
-    if mover::move_window(hw, &mons, dir) {
-        let arrow = if dir == Dir::Left { "\u{2190}" } else { "\u{2192}" };
+    let n = screen_number(&mons, &dst.rect);
+    if mover::move_to(hw, &dst) {
+        let arrow = match dir {
+            Dir::Left => "\u{2190}",
+            Dir::Up => "\u{2191}",
+            Dir::Right => "\u{2192}",
+            Dir::Down => "\u{2193}",
+        };
         log::line(&format!("movida para a tela {n}: {}", thumbs::describe_window(hw)));
         toast(&brect, &format!("{arrow}  Tela {n}"));
     } else {
@@ -216,6 +206,32 @@ pub unsafe fn act(act: usize, lp: LPARAM) {
         ));
         toast(&brect, "Não consegui mover essa janela");
     }
+}
+
+/// Tela de destino. Com duas telas, sempre a outra (lado a lado ou uma em cima da outra).
+/// Com mais: rodinha para cima → direita (ou acima), para baixo → esquerda (ou abaixo);
+/// botão voltar → esquerda (ou acima), avançar → direita (ou abaixo).
+fn target(mons: &[Monitor], cur: &RECT, act: usize) -> Option<(Monitor, Dir)> {
+    let center = |r: &RECT| ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    if mons.len() == 2 {
+        let other = *mons.iter().find(|m| m.rect.left != cur.left || m.rect.top != cur.top)?;
+        let ((cx, cy), (ox, oy)) = (center(cur), center(&other.rect));
+        let dir = if (ox - cx).abs() >= (oy - cy).abs() {
+            if ox < cx { Dir::Left } else { Dir::Right }
+        } else if oy < cy {
+            Dir::Up
+        } else {
+            Dir::Down
+        };
+        return Some((other, dir));
+    }
+    let order: &[Dir] = match act {
+        ACT_UP => &[Dir::Right, Dir::Up, Dir::Left, Dir::Down],
+        ACT_DOWN => &[Dir::Left, Dir::Down, Dir::Right, Dir::Up],
+        ACT_BACK => &[Dir::Left, Dir::Up],
+        _ => &[Dir::Right, Dir::Down],
+    };
+    order.iter().find_map(|&d| mover::neighbor(mons, cur, d).map(|m| (m, d)))
 }
 
 /// Janela a mover: a usada por último; repetindo logo em seguida, a próxima ainda não movida.

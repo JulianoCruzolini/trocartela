@@ -44,6 +44,25 @@ thread_local! {
     static SEEN: std::cell::RefCell<std::collections::HashSet<String>> = std::cell::RefCell::new(Default::default());
 }
 
+/// Nomes de todos os botões de app de todas as barras de tarefas.
+pub fn all_task_buttons() -> Vec<String> {
+    unsafe {
+        let mut bars = Vec::new();
+        for cls in ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"] {
+            let c = wide(cls);
+            let mut h: HWND = null_mut();
+            loop {
+                h = FindWindowExW(null_mut(), h, c.as_ptr(), null());
+                if h.is_null() || bars.len() > 8 {
+                    break;
+                }
+                bars.push(h);
+            }
+        }
+        UIA.with(|u| u.as_ref().map(|u| u.task_buttons(&bars))).unwrap_or_default()
+    }
+}
+
 /// UI Automation disponível (sem ele não dá para saber qual app está sob o mouse).
 pub fn uia_ok() -> bool {
     UIA.with(|u| u.is_some())

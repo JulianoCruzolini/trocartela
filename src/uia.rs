@@ -46,6 +46,35 @@ impl Uia {
     }
 }
 
+impl Uia {
+    /// Nomes de todos os botões de app das barras de tarefas (Windows 11).
+    pub fn task_buttons(&self, bars: &[windows_sys::Win32::Foundation::HWND]) -> Vec<String> {
+        use windows::core::{BSTR, VARIANT};
+        use windows::Win32::UI::Accessibility::{TreeScope_Descendants, UIA_ClassNamePropertyId};
+        let mut out = Vec::new();
+        unsafe {
+            let v = VARIANT::from(BSTR::from("Taskbar.TaskListButtonAutomationPeer"));
+            let Ok(cond) = self.auto.CreatePropertyCondition(UIA_ClassNamePropertyId, &v) else { return out };
+            for &b in bars {
+                let Ok(root) = self.auto.ElementFromHandle(windows::Win32::Foundation::HWND(b as _)) else { continue };
+                let Ok(all) = root.FindAll(TreeScope_Descendants, &cond) else { continue };
+                let n = all.Length().unwrap_or(0);
+                for i in 0..n {
+                    if let Ok(el) = all.GetElement(i) {
+                        if let Ok(name) = el.CurrentName() {
+                            let name = name.to_string();
+                            if !name.is_empty() && !out.contains(&name) {
+                                out.push(name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
 fn node(el: &IUIAutomationElement) -> Node {
     unsafe {
         let name = el.CurrentName().map(|b| b.to_string()).unwrap_or_default();

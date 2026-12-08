@@ -18,6 +18,8 @@ pub struct Monitor {
 pub enum Dir {
     Left,
     Right,
+    Up,
+    Down,
 }
 
 pub fn enum_monitors() -> Vec<Monitor> {
@@ -80,14 +82,22 @@ pub fn neighbor(mons: &[Monitor], cur: &RECT, dir: Dir) -> Option<Monitor> {
         .filter(|m| {
             let r = &m.rect;
             let cx = (r.left + r.right) / 2;
+            let cy = (r.top + r.bottom) / 2;
+            let tol_v = h(cur) / 4;
             match dir {
                 Dir::Left => r.right <= cur.left + tol && cx < ccx,
                 Dir::Right => r.left >= cur.right - tol && cx > ccx,
+                Dir::Up => r.bottom <= cur.top + tol_v && cy < ccy,
+                Dir::Down => r.top >= cur.bottom - tol_v && cy > ccy,
             }
         })
         .min_by_key(|m| {
             let r = &m.rect;
-            let overlap = r.bottom.min(cur.bottom) - r.top.max(cur.top);
+            let overlap = if matches!(dir, Dir::Up | Dir::Down) {
+                r.right.min(cur.right) - r.left.max(cur.left)
+            } else {
+                r.bottom.min(cur.bottom) - r.top.max(cur.top)
+            };
             let dx = ((r.left + r.right) / 2 - ccx).abs();
             let dy = ((r.top + r.bottom) / 2 - ccy).abs();
             (overlap <= 0, dx, dy)
@@ -156,7 +166,17 @@ pub fn move_window(hw: HWND, mons: &[Monitor], dir: Dir) -> bool {
         }
         let Some(mi) = current_monitor(hw) else { return false };
         let Some(dst) = neighbor(mons, &mi.rcMonitor, dir) else { return false };
+        move_to(hw, &dst)
+    }
+}
 
+/// Move a janela para o monitor `dst`. Preserva o estado maximizado e a posição relativa.
+pub fn move_to(hw: HWND, dst: &Monitor) -> bool {
+    unsafe {
+        if hw.is_null() || IsWindow(hw) == 0 || IsHungAppWindow(hw) != 0 {
+            return false;
+        }
+        let Some(mi) = current_monitor(hw) else { return false };
         let iconic = IsIconic(hw) != 0;
         if iconic || IsZoomed(hw) != 0 {
             // Minimizada ou maximizada: muda a posição "restaurada" para o monitor de destino.
@@ -264,5 +284,15 @@ mod tests {
         // Maior que o destino: reduz para caber.
         let n = map_rect(&r(0, 0, 1920, 1040), &r(0, 0, 1920, 1040), &r(-1280, 0, 0, 984));
         assert_eq!((n.left, n.top, n.right, n.bottom), (-1280, 0, 0, 984));
+    }
+
+    #[test]
+    fn telas_empilhadas() {
+        let m = |l, t, rr, b| Monitor { rect: r(l, t, rr, b), work: r(l, t, rr, b) };
+        let ms = [m(0, 0, 1920, 1080), m(0, -1080, 1920, 0)];
+        assert!(neighbor(&ms, &ms[0].rect, Dir::Left).is_none());
+        assert!(neighbor(&ms, &ms[0].rect, Dir::Right).is_none());
+        assert_eq!(neighbor(&ms, &ms[0].rect, Dir::Up).unwrap().rect.top, -1080);
+        assert_eq!(neighbor(&ms, &ms[1].rect, Dir::Down).unwrap().rect.top, 0);
     }
 }

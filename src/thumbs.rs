@@ -558,3 +558,31 @@ pub fn describe_all_windows() -> String {
     unsafe { EnumWindows(Some(cb), &mut v as *mut _ as LPARAM) };
     v.join(" ")
 }
+
+/// Janelas da barra de tarefas que não pertencem a nenhum outro botão: quando o nome do
+/// botão não aparece no título nem no processo (ex.: atalho "Git Bash" abre "mintty").
+/// Só devolve algo se sobrar exatamente o número de janelas do botão (senão seria chute).
+pub unsafe fn unclaimed_windows(app: &str, count: usize) -> Vec<HWND> {
+    let buttons = crate::overlay::all_task_buttons();
+    let mut claimed: Vec<HWND> = Vec::new();
+    for b in &buttons {
+        let (other, n) = parse_button(b);
+        if norm(&other) == norm(app) {
+            continue;
+        }
+        for w in app_windows_z(&other, n) {
+            claimed.push(w.hwnd);
+        }
+    }
+    let left: Vec<Win> = taskbar_windows().into_iter().filter(|w| !claimed.contains(&w.hwnd)).collect();
+    log::line(&format!(
+        "botões na barra: {:?}; janelas sem botão: {}",
+        buttons,
+        left.iter().map(|w| format!("'{}'", w.title)).collect::<Vec<_>>().join(", ")
+    ));
+    if left.len() == count {
+        left.into_iter().map(|w| w.hwnd).collect()
+    } else {
+        Vec::new()
+    }
+}
