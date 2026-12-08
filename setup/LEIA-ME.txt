@@ -1,0 +1,33 @@
+﻿TrocarTela
+==========
+
+Move janelas de uma tela para a outra sem precisar olhar para elas.
+
+Como usar
+- Pare o mouse sobre o ícone de um app na barra de tarefas e gire a rodinha:
+  a janela vai para a outra tela (como Win + Shift + seta).
+- Com mais de duas telas: rodinha para cima vai para a direita, para baixo vai
+  para a esquerda.
+- Botões laterais do mouse sobre o ícone: "voltar" manda para a tela da esquerda,
+  "avançar" para a da direita.
+- App com várias janelas: move a usada por último; girar de novo logo em seguida
+  move a próxima.
+- Um aviso "→ Tela 2" aparece acima do ícone confirmando.
+
+Menu (ícone perto do relógio, clique nele):
+- Pausar
+- Setas na miniatura: mostra também duas setinhas acima da miniatura do app
+  (desligado por padrão)
+- Iniciar com o Windows
+- Procurar atualização (o app também procura sozinho ao iniciar e a cada 6 horas,
+  e se atualiza sem precisar fazer nada)
+- Abrir arquivo de log: se algo não funcionar, mande esse arquivo para quem te
+  passou o programa. Ele fica em %LOCALAPPDATA%\TrocarTela\TrocarTela-log.txt
+- Sair
+
+Desinstalar
+- Configurações > Aplicativos > Aplicativos instalados > TrocarTela > Desinstalar.
+
+Observações
+- Janelas de programas abertos como administrador não podem ser movidas
+  (proteção do Windows).
