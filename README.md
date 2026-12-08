@@ -32,7 +32,7 @@ Também dá para conferir na hora pelo menu **Procurar atualização**.
 
 Para publicar uma versão nova: suba o número em `Cargo.toml` (e em `versao.rc`), gere o
 instalador e crie uma Release no GitHub com a tag `vX.Y.Z` e o arquivo
-`TrocarTela-Instalador.exe` anexado (o script `publicar.sh` faz tudo).
+`TrocarTela-Instalador.exe` anexado. O jeito fácil: `./publicar.sh "notas"` cria e envia a tag `vX.Y.Z`, e o GitHub Actions compila, gera o instalador e publica a Release sozinho.
 **O repositório precisa ser público** para os apps conseguirem consultar as Releases.
 
 ## Log

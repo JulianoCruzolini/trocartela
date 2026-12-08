@@ -1,0 +1,43 @@
+# Ao enviar uma tag vX.Y.Z: compila, gera o instalador e publica a Release com o
+# TrocarTela-Instalador.exe (é de lá que os apps instalados se atualizam).
+name: Publicar versão
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag a publicar (ex.: v1.2.0)"
+        required: true
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ferramentas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64 nsis
+          rustup target add x86_64-pc-windows-gnu
+      - name: Versão
+        id: v
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ "v$VER" != "$TAG" ]; then echo "Tag $TAG diferente da versão $VER do Cargo.toml"; exit 1; fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+      - name: Compilar
+        run: cargo build --release --target x86_64-pc-windows-gnu
+      - name: Instalador
+        run: makensis -V2 -DVERSAO=${{ steps.v.outputs.ver }} setup/trocartela.nsi
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTAS=$(git tag -l --format='%(contents)' "${{ steps.v.outputs.tag }}")
+          [ -z "$NOTAS" ] && NOTAS="TrocarTela ${{ steps.v.outputs.ver }}"
+          gh release create "${{ steps.v.outputs.tag }}" setup/TrocarTela-Instalador.exe \
+            --title "TrocarTela ${{ steps.v.outputs.ver }}" --notes "$NOTAS"
