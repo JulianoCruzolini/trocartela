@@ -230,6 +230,7 @@ fn main() {
         wheel::set_main(main);
         diag::log_startup(st(|s| s.ui_access), overlay::uia_ok());
         wheel::install();
+        thumbs::track_activation();
         update::start(main);
         tray_add(main, icon);
         SetTimer(main, TIMER_ID, TICK_MS, None);

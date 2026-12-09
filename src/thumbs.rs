@@ -286,10 +286,49 @@ unsafe fn app_windows(app: &str, count: usize) -> Vec<Win> {
 pub unsafe fn app_windows_recent(app: &str, count: usize) -> Vec<HWND> {
     let all = app_windows_z(app, count);
     let own: Vec<HWND> = all.iter().filter(|w| process_is_app(w.pid, app)).map(|w| w.hwnd).collect();
-    if own.is_empty() {
-        all.iter().map(|w| w.hwnd).collect()
-    } else {
-        own
+    let mut v: Vec<HWND> = if own.is_empty() { all.iter().map(|w| w.hwnd).collect() } else { own };
+    // A ordem na tela não serve para janelas minimizadas (minimizar joga a janela para o fim):
+    // usa a ordem em que foram ativadas por último; as nunca vistas ficam depois, na ordem da tela.
+    v.sort_by_key(|&h| std::cmp::Reverse(last_active(h)));
+    v
+}
+
+thread_local! {
+    static ACTIVE: RefCell<std::collections::HashMap<usize, u64>> = RefCell::new(Default::default());
+    static ACTIVE_SEQ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+fn last_active(h: HWND) -> u64 {
+    ACTIVE.with(|m| m.borrow().get(&(h as usize)).copied().unwrap_or(0))
+}
+
+/// Chamado quando uma janela vira a janela ativa (gancho EVENT_SYSTEM_FOREGROUND).
+pub fn note_active(h: HWND) {
+    let n = ACTIVE_SEQ.with(|c| {
+        c.set(c.get() + 1);
+        c.get()
+    });
+    ACTIVE.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() > 2000 {
+            m.retain(|&k, _| unsafe { IsWindow(k as HWND) } != 0);
+        }
+        m.insert(h as usize, n);
+    });
+}
+
+/// Liga o registro de qual janela foi ativada por último (na thread da interface).
+pub unsafe fn track_activation() {
+    use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+    unsafe extern "system" fn cb(_: HWINEVENTHOOK, _ev: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
+        if obj == 0 && !h.is_null() {
+            note_active(GetAncestor(h, GA_ROOT));
+        }
+    }
+    SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(cb), 0, 0, WINEVENT_OUTOFCONTEXT);
+    let fg = GetForegroundWindow();
+    if !fg.is_null() {
+        note_active(fg);
     }
 }
 

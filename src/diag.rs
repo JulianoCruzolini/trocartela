@@ -47,8 +47,10 @@ pub fn log_startup(ui_access: bool, uia_ok: bool) {
         reg_dword(HKEY_LOCAL_MACHINE, NT, "UBR").unwrap_or(0),
         reg_str(HKEY_CURRENT_USER, "Control Panel\\International", "LocaleName").unwrap_or_default(),
     ));
-    let mons = mover::enum_monitors();
-    log::line(&format!("{} tela(s):", mons.len()));
+    let mut mons = mover::enum_monitors();
+    // Mesma numeração do aviso "→ Tela N": da esquerda para a direita, de cima para baixo.
+    mons.sort_by_key(|m| (m.rect.left, m.rect.top));
+    log::line(&format!("{} tela(s), numeradas da esquerda para a direita:", mons.len()));
     for (i, m) in mons.iter().enumerate() {
         let dpi = unsafe {
             use windows_sys::Win32::Graphics::Gdi::{MonitorFromRect, MONITOR_DEFAULTTONEAREST};
