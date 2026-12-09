@@ -182,6 +182,10 @@ pub unsafe fn act(act: usize, lp: LPARAM) {
 
     let Some(mi) = mover::current_monitor(hw) else { return };
     let cur = mi.rcMonitor;
+    if IsIconic(hw) != 0 {
+        restore_toward(hw, &mons, &cur, act, brect);
+        return;
+    }
     let Some((dst, dir)) = target(&mons, &cur, act) else {
         let msg = if mons.len() < 2 { "Só há uma tela" } else { "Não há tela nessa direção" };
         log::line(&format!("não moveu: {msg} (tela atual {:?}, {} tela(s))", (cur.left, cur.top, cur.right, cur.bottom), mons.len()));
@@ -219,6 +223,82 @@ pub unsafe fn act(act: usize, lp: LPARAM) {
         }
         PostMessageW(main as HWND, WM_WHEEL_TOAST, 0, 0);
     });
+}
+
+/// Janela minimizada: abre na tela do lado para onde a rodinha girou (para cima → tela de
+/// cima ou da direita; para baixo → de baixo ou da esquerda). Se já for a tela dela, só abre.
+unsafe fn restore_toward(hw: HWND, mons: &[Monitor], cur: &RECT, act: usize, brect: RECT) {
+    let dst = toward(mons, cur, act);
+    let same = dst.map_or(true, |d| d.rect.left == cur.left && d.rect.top == cur.top);
+    let n = screen_number(mons, &dst.map_or(*cur, |d| d.rect));
+    // Seta conforme o arranjo das telas.
+    let arrow = match (same, dst) {
+        (false, Some(d)) => {
+            let (cx, cy) = ((cur.left + cur.right) / 2, (cur.top + cur.bottom) / 2);
+            let (dx, dy) = ((d.rect.left + d.rect.right) / 2 - cx, (d.rect.top + d.rect.bottom) / 2 - cy);
+            if dx.abs() >= dy.abs() {
+                if dx < 0 { "\u{2190}  " } else { "\u{2192}  " }
+            } else if dy < 0 {
+                "\u{2191}  "
+            } else {
+                "\u{2193}  "
+            }
+        }
+        _ => "",
+    };
+    let (hwv, main) = (hw as usize, MAIN.load(Ordering::Relaxed));
+    std::thread::spawn(move || {
+        let hw = hwv as HWND;
+        let moved = match (same, dst) {
+            (false, Some(d)) => mover::move_to(hw, &d),
+            _ => Ok(()),
+        };
+        let text = match moved {
+            Ok(()) => {
+                ShowWindow(hw, SW_RESTORE);
+                SetForegroundWindow(hw);
+                log::line(&format!(
+                    "minimizada: aberta na tela {n}{}: {}",
+                    if same { " (a mesma em que estava)" } else { "" },
+                    thumbs::describe_window(hw)
+                ));
+                format!("{arrow}Tela {n}")
+            }
+            Err(e) => {
+                log::line(&format!("ERRO ao abrir na tela {n}: {e}: {}", thumbs::describe_window(hw)));
+                "Não consegui mover essa janela".to_string()
+            }
+        };
+        if let Ok(mut g) = PENDING_TOAST.lock() {
+            *g = Some((brect, text));
+        }
+        PostMessageW(main as HWND, WM_WHEEL_TOAST, 0, 0);
+    });
+}
+
+/// Tela na direção do giro, independente de onde a janela está: com duas telas, para cima
+/// é a de cima (empilhadas) ou a da direita (lado a lado); para baixo, a de baixo ou a da
+/// esquerda. Com mais telas, a vizinha nessa direção (ou a própria tela, se não houver).
+fn toward(mons: &[Monitor], cur: &RECT, act: usize) -> Option<Monitor> {
+    let up = matches!(act, ACT_UP | ACT_FORWARD);
+    if mons.len() == 2 {
+        let c = |m: &Monitor| ((m.rect.left + m.rect.right) / 2, (m.rect.top + m.rect.bottom) / 2);
+        let (a, b) = (c(&mons[0]), c(&mons[1]));
+        let vertical = (a.1 - b.1).abs() > (a.0 - b.0).abs();
+        let pick = |want_first: bool| if want_first { mons[0] } else { mons[1] };
+        return Some(if vertical {
+            // para cima → a de cima (menor y)
+            pick((a.1 < b.1) == up)
+        } else {
+            // para cima → a da direita (maior x)
+            pick((a.0 > b.0) == up)
+        });
+    }
+    let order: &[Dir] = if up { &[Dir::Right, Dir::Up] } else { &[Dir::Left, Dir::Down] };
+    order
+        .iter()
+        .find_map(|&d| mover::neighbor(mons, cur, d))
+        .or_else(|| mons.iter().find(|m| m.rect.left == cur.left && m.rect.top == cur.top).copied())
 }
 
 /// Aviso pedido por uma thread de movimento (mostrado na thread da interface).
