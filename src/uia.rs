@@ -49,6 +49,17 @@ impl Uia {
 impl Uia {
     /// Nomes de todos os botões de app das barras de tarefas (Windows 11).
     pub fn task_buttons(&self, bars: &[windows_sys::Win32::Foundation::HWND]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for n in self.task_button_nodes(bars) {
+            if !n.name.is_empty() && !out.contains(&n.name) {
+                out.push(n.name);
+            }
+        }
+        out
+    }
+
+    /// Todos os botões de app das barras dadas, com nome e retângulo (Windows 11).
+    pub fn task_button_nodes(&self, bars: &[windows_sys::Win32::Foundation::HWND]) -> Vec<Node> {
         use windows::core::{BSTR, VARIANT};
         use windows::Win32::UI::Accessibility::{TreeScope_Descendants, UIA_ClassNamePropertyId};
         let mut out = Vec::new();
@@ -61,12 +72,7 @@ impl Uia {
                 let n = all.Length().unwrap_or(0);
                 for i in 0..n {
                     if let Ok(el) = all.GetElement(i) {
-                        if let Ok(name) = el.CurrentName() {
-                            let name = name.to_string();
-                            if !name.is_empty() && !out.contains(&name) {
-                                out.push(name);
-                            }
-                        }
+                        out.push(node(&el));
                     }
                 }
             }

@@ -200,7 +200,35 @@ unsafe fn taskbar_button_at(pt: POINT, root: HWND) -> bool {
             thumbs::set_button(&n.name, n.rect, root);
             true
         }
-        _ => false,
+        _ => button_by_rect(pt, root),
+    }
+}
+
+/// Plano B: às vezes (botão piscando por causa de uma notificação, por exemplo) o UI Automation
+/// devolve a barra inteira em vez do botão sob o mouse. Aí procura entre todos os botões da
+/// barra o que contém o ponto. Guarda a lista por 1 s para não refazer a busca a cada passo.
+unsafe fn button_by_rect(pt: POINT, root: HWND) -> bool {
+    thread_local! {
+        static CACHE: std::cell::RefCell<Option<(HWND, Instant, Vec<crate::uia::Node>)>> = const { std::cell::RefCell::new(None) };
+    }
+    let hit = CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        let fresh = matches!(&*c, Some((r, t, _)) if *r == root && t.elapsed() < Duration::from_secs(1));
+        if !fresh {
+            let nodes = UIA.with(|u| u.as_ref().map(|u| u.task_button_nodes(&[root]))).unwrap_or_default();
+            *c = Some((root, Instant::now(), nodes));
+        }
+        c.as_ref().and_then(|(_, _, v)| {
+            v.iter().find(|n| !n.name.is_empty() && thumbs::contains(&n.rect, pt)).map(|n| (n.name.clone(), n.rect))
+        })
+    });
+    match hit {
+        Some((name, rect)) => {
+            log_once(&format!("botao-b:{name}"), || format!("botão de app (achado pela posição): '{name}' em {:?}", (rect.left, rect.top, rect.right, rect.bottom)));
+            thumbs::set_button(&name, rect, root);
+            true
+        }
+        None => false,
     }
 }
 

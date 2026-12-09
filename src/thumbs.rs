@@ -54,15 +54,25 @@ thread_local! {
 /// "Explorador de Arquivos- 5 executando o windows fixado" → ("Explorador de Arquivos", 5).
 pub fn parse_button(name: &str) -> (String, usize) {
     let b = name.as_bytes();
+    // "App - 1 janela em execução" / "App- 3 executando o windows" / "App - 2 running windows".
+    // Prefere o "- N" seguido dessas palavras: uma notificação pode acrescentar mais texto
+    // com números depois (ex.: "..., 3 notificações").
     let mut cut = None;
+    let mut good = None;
     for (i, &c) in b.iter().enumerate() {
         if c == b'-' {
             let rest = name[i + 1..].trim_start();
             if rest.chars().next().is_some_and(|c| c.is_ascii_digit()) {
                 cut = Some(i);
+                let words = rest.trim_start_matches(|c: char| c.is_ascii_digit()).to_lowercase();
+                let words = words.trim_start();
+                if good.is_none() && ["janela", "execut", "window", "running"].iter().any(|k| words.starts_with(k)) {
+                    good = Some(i);
+                }
             }
         }
     }
+    let cut = good.or(cut);
     match cut {
         Some(i) => {
             let rest = name[i + 1..].trim_start();
