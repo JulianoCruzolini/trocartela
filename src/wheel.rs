@@ -225,48 +225,51 @@ pub unsafe fn act(act: usize, lp: LPARAM) {
     });
 }
 
-/// Janela minimizada: vai para a outra tela (como as janelas abertas) e já abre lá.
-/// Com uma tela só, apenas abre.
-unsafe fn restore_toward(hw: HWND, mons: &[Monitor], cur: &RECT, act: usize, brect: RECT) {
-    let dst = target(mons, cur, act).map(|(m, _)| m);
-    let same = dst.map_or(true, |d| d.rect.left == cur.left && d.rect.top == cur.top);
-    let n = screen_number(mons, &dst.map_or(*cur, |d| d.rect));
-    // Seta conforme o arranjo das telas.
-    let arrow = match (same, dst) {
-        (false, Some(d)) => {
-            let (cx, cy) = ((cur.left + cur.right) / 2, (cur.top + cur.bottom) / 2);
-            let (dx, dy) = ((d.rect.left + d.rect.right) / 2 - cx, (d.rect.top + d.rect.bottom) / 2 - cy);
-            if dx.abs() >= dy.abs() {
-                if dx < 0 { "\u{2190}  " } else { "\u{2192}  " }
-            } else if dy < 0 {
-                "\u{2191}  "
-            } else {
-                "\u{2193}  "
-            }
-        }
-        _ => "",
-    };
+/// Janela minimizada: primeiro abre (restaura onde estava), espera ela aparecer e depois move
+/// para a outra tela, do mesmo jeito que uma janela aberta.
+unsafe fn restore_toward(hw: HWND, mons: &[Monitor], _cur: &RECT, act: usize, brect: RECT) {
+    let mons = mons.to_vec();
     let (hwv, main) = (hw as usize, MAIN.load(Ordering::Relaxed));
     std::thread::spawn(move || {
         let hw = hwv as HWND;
-        let moved = match (same, dst) {
-            (false, Some(d)) => mover::move_to(hw, &d),
-            _ => Ok(()),
-        };
-        let text = match moved {
-            Ok(()) => {
-                ShowWindow(hw, SW_RESTORE);
-                SetForegroundWindow(hw);
-                log::line(&format!(
-                    "minimizada: aberta na tela {n}{}: {}",
-                    if same { " (a mesma em que estava)" } else { "" },
-                    thumbs::describe_window(hw)
-                ));
-                format!("{arrow}Tela {n}")
-            }
-            Err(e) => {
-                log::line(&format!("ERRO ao abrir na tela {n}: {e}: {}", thumbs::describe_window(hw)));
-                "Não consegui mover essa janela".to_string()
+        ShowWindow(hw, SW_RESTORE);
+        SetForegroundWindow(hw);
+        // Espera sair do estado minimizado (até 2 s) e a animação de abrir terminar.
+        let t0 = Instant::now();
+        while IsIconic(hw) != 0 && t0.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let aberta = IsIconic(hw) == 0;
+        std::thread::sleep(Duration::from_millis(250));
+        let text = if !aberta {
+            log::line(&format!("ERRO: a janela não abriu em 2 s: {}", thumbs::describe_window(hw)));
+            "Não consegui abrir essa janela".to_string()
+        } else {
+            match mover::current_monitor(hw).map(|mi| mi.rcMonitor).and_then(|cur| target(&mons, &cur, act)) {
+                None => {
+                    log::line(&format!("minimizada: aberta, mas não há outra tela: {}", thumbs::describe_window(hw)));
+                    "Só há uma tela".to_string()
+                }
+                Some((dst, dir)) => {
+                    let n = screen_number(&mons, &dst.rect);
+                    let arrow = match dir {
+                        Dir::Left => "\u{2190}",
+                        Dir::Up => "\u{2191}",
+                        Dir::Right => "\u{2192}",
+                        Dir::Down => "\u{2193}",
+                    };
+                    match mover::move_to(hw, &dst) {
+                        Ok(()) => {
+                            SetForegroundWindow(hw);
+                            log::line(&format!("minimizada: aberta e movida para a tela {n}: {}", thumbs::describe_window(hw)));
+                            format!("{arrow}  Tela {n}")
+                        }
+                        Err(e) => {
+                            log::line(&format!("ERRO ao mover para a tela {n} depois de abrir: {e}: {}", thumbs::describe_window(hw)));
+                            "Não consegui mover essa janela".to_string()
+                        }
+                    }
+                }
             }
         };
         if let Ok(mut g) = PENDING_TOAST.lock() {
