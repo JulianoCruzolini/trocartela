@@ -317,15 +317,33 @@ pub fn note_active(h: HWND) {
     });
 }
 
-/// Liga o registro de qual janela foi ativada por último (na thread da interface).
+thread_local! {
+    /// Última minimização vista: depois dela o Windows ativa sozinho outra janela, e essa
+    /// ativação automática não pode passar a minimizada para trás na ordem de uso.
+    static LAST_MIN: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// Liga o registro de qual janela foi usada por último (na thread da interface).
+/// Conta como uso: virar a janela ativa e ser minimizada.
 pub unsafe fn track_activation() {
     use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
-    unsafe extern "system" fn cb(_: HWINEVENTHOOK, _ev: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
-        if obj == 0 && !h.is_null() {
-            note_active(GetAncestor(h, GA_ROOT));
+    unsafe extern "system" fn cb(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {
+        if obj != 0 || h.is_null() {
+            return;
+        }
+        let root = GetAncestor(h, GA_ROOT);
+        if ev == EVENT_SYSTEM_MINIMIZESTART {
+            note_active(root);
+            LAST_MIN.with(|c| c.set(Some(Instant::now())));
+        } else {
+            let auto = LAST_MIN.with(|c| c.get().is_some_and(|t| t.elapsed() < Duration::from_millis(800)));
+            if !auto {
+                note_active(root);
+            }
         }
     }
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(cb), 0, 0, WINEVENT_OUTOFCONTEXT);
+    SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, null_mut(), Some(cb), 0, 0, WINEVENT_OUTOFCONTEXT);
     let fg = GetForegroundWindow();
     if !fg.is_null() {
         note_active(fg);
