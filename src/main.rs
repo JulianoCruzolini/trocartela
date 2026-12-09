@@ -355,6 +355,10 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             balloon(hwnd, "Não consegui procurar atualização", "Veja o arquivo de log para detalhes.");
             0
         }
+        wheel::WM_WHEEL_TOAST => {
+            wheel::show_pending_toast();
+            0
+        }
         wheel::WM_WHEEL_ACTION => {
             wheel::act(wp, lp);
             0

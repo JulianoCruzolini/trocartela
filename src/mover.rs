@@ -166,24 +166,26 @@ pub fn move_window(hw: HWND, mons: &[Monitor], dir: Dir) -> bool {
         }
         let Some(mi) = current_monitor(hw) else { return false };
         let Some(dst) = neighbor(mons, &mi.rcMonitor, dir) else { return false };
-        move_to(hw, &dst)
+        move_to(hw, &dst).is_ok()
     }
 }
 
 /// Move a janela para o monitor `dst`. Preserva o estado maximizado e a posição relativa.
-pub fn move_to(hw: HWND, dst: &Monitor) -> bool {
+/// Pode demorar se o app estiver ocupado (o Windows espera ele responder): chame fora da
+/// thread da interface quando possível.
+pub fn move_to(hw: HWND, dst: &Monitor) -> Result<(), String> {
     unsafe {
-        if hw.is_null() || IsWindow(hw) == 0 || IsHungAppWindow(hw) != 0 {
-            return false;
+        if hw.is_null() || IsWindow(hw) == 0 {
+            return Err("a janela não existe mais".into());
         }
-        let Some(mi) = current_monitor(hw) else { return false };
+        let Some(mi) = current_monitor(hw) else { return Err("não achei a tela da janela".into()) };
         let iconic = IsIconic(hw) != 0;
         if iconic || IsZoomed(hw) != 0 {
             // Minimizada ou maximizada: muda a posição "restaurada" para o monitor de destino.
             let mut wp: WINDOWPLACEMENT = zeroed();
             wp.length = size_of::<WINDOWPLACEMENT>() as u32;
             if GetWindowPlacement(hw, &mut wp) == 0 {
-                return false;
+                return Err(format!("GetWindowPlacement falhou (erro {})", GetLastError()));
             }
             let (ox, oy) = workspace_offset();
             let normal = offset(&wp.rcNormalPosition, ox, oy);
@@ -196,13 +198,17 @@ pub fn move_to(hw: HWND, dst: &Monitor) -> bool {
                 // Continua minimizada; ao restaurar, abre (ou maximiza) no outro monitor.
                 wp.showCmd = SW_SHOWMINNOACTIVE as u32;
                 wp.flags &= WPF_RESTORETOMAXIMIZED;
-                SetWindowPlacement(hw, &wp);
-                return true;
+                if SetWindowPlacement(hw, &wp) == 0 {
+                    return Err(format!("SetWindowPlacement falhou (erro {})", GetLastError()));
+                }
+                return Ok(());
             }
             // Maximizada: restaura já no monitor de destino e maximiza de novo.
             wp.showCmd = SW_SHOWNORMAL as u32;
             wp.flags = 0;
-            SetWindowPlacement(hw, &wp);
+            if SetWindowPlacement(hw, &wp) == 0 {
+                return Err(format!("SetWindowPlacement falhou (erro {})", GetLastError()));
+            }
             ShowWindow(hw, SW_MAXIMIZE);
         } else {
             // Normal/encaixada: calcula com o retângulo visível e compensa as bordas invisíveis.
@@ -212,7 +218,7 @@ pub fn move_to(hw: HWND, dst: &Monitor) -> bool {
             let (bl, bt) = (fr.left - wr.left, fr.top - wr.top);
             let (br, bb) = (wr.right - fr.right, wr.bottom - fr.bottom);
             let n = map_rect(&fr, &mi.rcWork, &dst.work);
-            SetWindowPos(
+            let ok = SetWindowPos(
                 hw,
                 null_mut(),
                 n.left - bl,
@@ -221,10 +227,13 @@ pub fn move_to(hw: HWND, dst: &Monitor) -> bool {
                 h(&n) + bt + bb,
                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
             );
+            if ok == 0 {
+                return Err(format!("SetWindowPos falhou (erro {})", GetLastError()));
+            }
         }
         // Como no Win+Shift+Seta, a janela fica em foco depois de mover.
         SetForegroundWindow(hw);
-        true
+        Ok(())
     }
 }
 

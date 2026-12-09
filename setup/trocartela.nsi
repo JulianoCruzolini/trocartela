@@ -6,7 +6,7 @@ SetCompressor /SOLID lzma
 
 !define APP      "TrocarTela"
 !ifndef VERSAO
-  !define VERSAO "1.2.1"
+  !define VERSAO "1.2.2"
 !endif
 !define EXE      "trocartela.exe"
 !define UNINST   "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"

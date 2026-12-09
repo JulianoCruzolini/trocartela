@@ -189,22 +189,46 @@ pub unsafe fn act(act: usize, lp: LPARAM) {
         return;
     };
     let n = screen_number(&mons, &dst.rect);
-    if mover::move_to(hw, &dst) {
-        let arrow = match dir {
-            Dir::Left => "\u{2190}",
-            Dir::Up => "\u{2191}",
-            Dir::Right => "\u{2192}",
-            Dir::Down => "\u{2193}",
+    let arrow = match dir {
+        Dir::Left => "\u{2190}",
+        Dir::Up => "\u{2191}",
+        Dir::Right => "\u{2192}",
+        Dir::Down => "\u{2193}",
+    };
+    // Mover numa thread à parte: se o app estiver ocupado, o Windows espera por ele e a
+    // interface (e o mouse) não podem travar junto.
+    let hung = IsHungAppWindow(hw) != 0;
+    if hung {
+        log::line("aviso: o Windows diz que essa janela não está respondendo; tentando mesmo assim");
+    }
+    let (hwv, main) = (hw as usize, MAIN.load(Ordering::Relaxed));
+    std::thread::spawn(move || {
+        let hw = hwv as HWND;
+        let text = match mover::move_to(hw, &dst) {
+            Ok(()) => {
+                log::line(&format!("movida para a tela {n}: {}", thumbs::describe_window(hw)));
+                format!("{arrow}  Tela {n}")
+            }
+            Err(e) => {
+                log::line(&format!("ERRO ao mover para a tela {n}: {e}: {}", thumbs::describe_window(hw)));
+                "Não consegui mover essa janela".to_string()
+            }
         };
-        log::line(&format!("movida para a tela {n}: {}", thumbs::describe_window(hw)));
-        toast(&brect, &format!("{arrow}  Tela {n}"));
-    } else {
-        log::line(&format!(
-            "ERRO ao mover para a tela {n} (erro {}; janela de administrador?): {}",
-            GetLastError(),
-            thumbs::describe_window(hw)
-        ));
-        toast(&brect, "Não consegui mover essa janela");
+        if let Ok(mut g) = PENDING_TOAST.lock() {
+            *g = Some((brect, text));
+        }
+        PostMessageW(main as HWND, WM_WHEEL_TOAST, 0, 0);
+    });
+}
+
+/// Aviso pedido por uma thread de movimento (mostrado na thread da interface).
+static PENDING_TOAST: std::sync::Mutex<Option<(RECT, String)>> = std::sync::Mutex::new(None);
+pub const WM_WHEEL_TOAST: u32 = WM_APP + 6;
+
+pub unsafe fn show_pending_toast() {
+    let t = PENDING_TOAST.lock().ok().and_then(|mut g| g.take());
+    if let Some((r, text)) = t {
+        toast(&r, &text);
     }
 }
 
