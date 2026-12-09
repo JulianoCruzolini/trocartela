@@ -8,8 +8,7 @@ Como usar
   a janela vai para a outra tela (como Win + Shift + seta).
 - Com mais de duas telas: rodinha para cima vai para a direita, para baixo vai
   para a esquerda.
-- App minimizado: abre na tela para onde a rodinha girou (para cima: tela de
-  cima ou da direita; para baixo: tela de baixo ou da esquerda).
+- App minimizado: vai para a outra tela e já abre lá.
 - Botões laterais do mouse sobre o ícone: "voltar" manda para a tela da esquerda,
   "avançar" para a da direita.
 - App com várias janelas: move a usada por último; girar de novo logo em seguida

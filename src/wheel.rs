@@ -225,10 +225,10 @@ pub unsafe fn act(act: usize, lp: LPARAM) {
     });
 }
 
-/// Janela minimizada: abre na tela do lado para onde a rodinha girou (para cima → tela de
-/// cima ou da direita; para baixo → de baixo ou da esquerda). Se já for a tela dela, só abre.
+/// Janela minimizada: vai para a outra tela (como as janelas abertas) e já abre lá.
+/// Com uma tela só, apenas abre.
 unsafe fn restore_toward(hw: HWND, mons: &[Monitor], cur: &RECT, act: usize, brect: RECT) {
-    let dst = toward(mons, cur, act);
+    let dst = target(mons, cur, act).map(|(m, _)| m);
     let same = dst.map_or(true, |d| d.rect.left == cur.left && d.rect.top == cur.top);
     let n = screen_number(mons, &dst.map_or(*cur, |d| d.rect));
     // Seta conforme o arranjo das telas.
@@ -274,31 +274,6 @@ unsafe fn restore_toward(hw: HWND, mons: &[Monitor], cur: &RECT, act: usize, bre
         }
         PostMessageW(main as HWND, WM_WHEEL_TOAST, 0, 0);
     });
-}
-
-/// Tela na direção do giro, independente de onde a janela está: com duas telas, para cima
-/// é a de cima (empilhadas) ou a da direita (lado a lado); para baixo, a de baixo ou a da
-/// esquerda. Com mais telas, a vizinha nessa direção (ou a própria tela, se não houver).
-fn toward(mons: &[Monitor], cur: &RECT, act: usize) -> Option<Monitor> {
-    let up = matches!(act, ACT_UP | ACT_FORWARD);
-    if mons.len() == 2 {
-        let c = |m: &Monitor| ((m.rect.left + m.rect.right) / 2, (m.rect.top + m.rect.bottom) / 2);
-        let (a, b) = (c(&mons[0]), c(&mons[1]));
-        let vertical = (a.1 - b.1).abs() > (a.0 - b.0).abs();
-        let pick = |want_first: bool| if want_first { mons[0] } else { mons[1] };
-        return Some(if vertical {
-            // para cima → a de cima (menor y)
-            pick((a.1 < b.1) == up)
-        } else {
-            // para cima → a da direita (maior x)
-            pick((a.0 > b.0) == up)
-        });
-    }
-    let order: &[Dir] = if up { &[Dir::Right, Dir::Up] } else { &[Dir::Left, Dir::Down] };
-    order
-        .iter()
-        .find_map(|&d| mover::neighbor(mons, cur, d))
-        .or_else(|| mons.iter().find(|m| m.rect.left == cur.left && m.rect.top == cur.top).copied())
 }
 
 /// Aviso pedido por uma thread de movimento (mostrado na thread da interface).

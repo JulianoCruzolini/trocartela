@@ -6,8 +6,7 @@ Mova janelas de uma tela para a outra **sem precisar olhar para elas**, só com 
   vai para a outra tela, como **Win + Shift + ← / →** (maximizada continua maximizada,
   minimizada continua minimizada, normal mantém a posição relativa).
 - Com duas telas, sempre vai para a outra (lado a lado ou uma em cima da outra). Com mais de duas: rodinha para cima → direita (ou acima), para baixo → esquerda (ou abaixo).
-- App **minimizado**: abre já na tela para onde a rodinha girou (para cima → tela de cima ou
-  da direita; para baixo → de baixo ou da esquerda).
+- App **minimizado**: vai para a outra tela e já abre lá.
 - **Botões laterais** do mouse sobre o ícone: voltar → esquerda, avançar → direita.
 - App com várias janelas: move a usada por último; girar de novo logo em seguida move a próxima.
 - Um aviso "→ Tela 2" aparece acima do ícone confirmando.
